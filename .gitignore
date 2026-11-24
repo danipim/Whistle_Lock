@@ -50,3 +50,32 @@ modules.order
 Module.symvers
 Mkfile.old
 dkms.conf
+
+# Keep ST's PDM (Pulse Density Modulated) filter libraries: the project cannot link without them.
+# These exceptions must stay AFTER the *.lib and *.a rules above.
+!Middlewares/**/*.lib
+!Middlewares/**/*.a
+
+# Keil uVision build output
+Objects/
+Listings/
+DebugConfig/
+*.axf
+*.crf
+*.lst
+*.lnp
+*.htm
+*.dep
+*.iex
+
+# Keil per-user files
+*.uvguix.*
+*.bak
+
+# Keil run-time environment files that Keil regenerates
+# (RTE/CMSIS/RTX_Config.h is NOT ignored; it holds RTX5 settings worth committing)
+RTE/_*
+
+# Operating-system files
+Thumbs.db
+.DS_Store
