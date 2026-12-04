@@ -136,7 +136,10 @@ void Error_Handler(void)
 }
 
 /* If CubeMX generated stm32f4xx_it.c, it already has this: keep only one. */
+/*
 void SysTick_Handler(void)
 {
     HAL_IncTick();
 }
+*/
+/* SysTick_Handler is provided by RTX5; HAL tick moves to TIM6*/
