@@ -16,6 +16,7 @@
 #include "audio_in.h"
 #include "pdm2pcm_glo.h"     /* ST PDM2PCM library (STM32_Audio/Addons/PDM) */
 
+
 #define PDM_DECIMATION          64U
 #define PCM_PER_MS              (AUDIO_FS_HZ / 1000U)                   /* 16  */
 #define PDM_HALFWORDS_PER_MS    ((PCM_PER_MS * PDM_DECIMATION) / 16U)   /* 64  */
@@ -186,20 +187,31 @@ static void process_pdm_half(const uint16_t *src)
     }
     writeCount = w + PCM_PER_MS;   /* publish after data is in place */
 }
+extern osThreadId_t pdmTaskId;//extern = defined in another file (main.c)
+
 
 void HAL_I2S_RxHalfCpltCallback(I2S_HandleTypeDef *hi2s)
 {
     if (hi2s->Instance == SPI2) {
-        process_pdm_half(&pdmDmaBuf[0]);
+        (void)osThreadFlagsSet(pdmTaskId, FLAG_HALF_FIRST);//ISR-safe
     }
 }
 
 void HAL_I2S_RxCpltCallback(I2S_HandleTypeDef *hi2s)
 {
     if (hi2s->Instance == SPI2) {
-        process_pdm_half(&pdmDmaBuf[PDM_HALFWORDS_PER_MS]);
+        (void)osThreadFlagsSet(pdmTaskId, FLAG_HALF_SECOND);
     }
 }
+
+/* PdmTask calls this with the flags it received. It lives here because
+ * pdmDmaBuf and PDM_HALFWORDS_PER_MS are only visible inside audio_in.c. */
+void AudioIn_ProcessReady(uint32_t flags)
+{
+    if ((flags & FLAG_HALF_FIRST) != 0U)  { process_pdm_half(&pdmDmaBuf[0]); }
+    if ((flags & FLAG_HALF_SECOND) != 0U) { process_pdm_half(&pdmDmaBuf[PDM_HALFWORDS_PER_MS]); }
+}
+
 
 void HAL_I2S_ErrorCallback(I2S_HandleTypeDef *hi2s)
 {
