@@ -13,13 +13,23 @@
 #include "audio_in.h"
 #include "pitch_detect.h"
 
+
 #define LED_GREEN_PIN   GPIO_PIN_12
 #define LED_YELLOW_PIN  GPIO_PIN_13
 #define LED_RED_PIN     GPIO_PIN_14
 #define LED_BLUE_PIN    GPIO_PIN_15
 #define LED_PORT        GPIOD
 
+
 static float s_frame[PD_FFT_LEN];
+
+static const osThreadAttr_t pdmTaskAttributes = {
+    .name     = "PdmTask",
+    .priority = osPriorityHigh//stack_size left 0 = use the Default Thread Stack size from RTX_Config.h
+};
+
+
+osThreadId_t pdmTaskId;//no static: audio_in.c also uses it; must be valid before the DMA starts
 
 /* Globals for Keil Watch window */
 PitchResult g_pitch;
@@ -30,19 +40,44 @@ static void SystemClock_Config(void);
 static void LED_Init(void);
 void Error_Handler(void);
 
+static void PdmTask(void *argument)
+{
+    (void)argument;
+    if (AudioIn_Start() != 0) {//start DMA only after the kernel is running
+        Error_Handler();
+    }
+
+    for (;;) {
+        uint32_t flags = osThreadFlagsWait(FLAG_HALF_FIRST | FLAG_HALF_SECOND,
+                                           osFlagsWaitAny, osWaitForever);
+        if ((flags & 0x80000000U) != 0U) {//error code returned instead of flags
+            continue;
+        }
+        if (flags == (FLAG_HALF_FIRST | FLAG_HALF_SECOND)) {
+            g_audioErrors++;//both halves pending: one 1 ms deadline was missed
+        }
+        AudioIn_ProcessReady(flags);//converts whichever half (or both) is ready
+    }
+}
+
 int main(void)
 {
     uint32_t nextEnd;
     uint32_t wc;
 
-    HAL_Init();
+    HAL_Init();//also starts the TIM6 tick thru HAL_InitTick()
     SystemClock_Config();
     LED_Init();
 
     if (Pitch_Init() != 0)   Error_Handler();
     if (AudioIn_Init() != 0) Error_Handler();
-    if (AudioIn_Start() != 0) Error_Handler();
-
+		//AudioIn_Start() is gone from here: PdmTask starts the DMA
+		
+		(void)osKernelInitialize();//must come before any osThreadNew() call; prepares the kernel b4 any objects are created
+    pdmTaskId = osThreadNew(PdmTask, NULL, &pdmTaskAttributes);
+    if (pdmTaskId == NULL) Error_Handler();
+    (void)osKernelStart();//starts the scheduler and never returns
+	
     nextEnd = PD_FFT_LEN;   /* first frame once the window is full */
 //ECM
 		 HAL_GPIO_WritePin(LED_PORT, LED_BLUE_PIN, GPIO_PIN_SET);
