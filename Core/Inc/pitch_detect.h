@@ -16,7 +16,7 @@
 #define PD_TARGET_HZ        440.0f
 #define PD_TOL_HZ           8.0f       /* +/- ~31 cents (semitone = 25 Hz)   */
 #define PD_SEARCH_MIN_HZ    60.0f      /* dominant-peak search band          */
-#define PD_SEARCH_MAX_HZ    2000.0f
+#define PD_SEARCH_MAX_HZ    2200.0f
 #define PD_MIN_SNR_DB       15.0f      /* peak vs. mean of rest of band      */
 #define PD_MIN_LEVEL_DBFS   -55.0f     /* ignore near-silence                */
 #define PD_PEAK_EXCL_BINS   4U         /* bins either side excluded from floor */
