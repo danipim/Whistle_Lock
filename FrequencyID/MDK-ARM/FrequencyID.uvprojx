@@ -434,11 +434,6 @@
               <FileType>1</FileType>
               <FilePath>.\note_conversion.c</FilePath>
             </File>
-            <File>
-              <FileName>note_conversion.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>.\note_conversion.h</FilePath>
-            </File>
           </Files>
         </Group>
         <Group>
