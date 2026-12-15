@@ -9,6 +9,9 @@
  */
 #ifndef AUDIO_IN_H
 #define AUDIO_IN_H
+#define FLAG_HOP_READY    0x01U   /* a full 64 ms hop of new samples is ready */
+#define SAMPLES_PER_HOP   1024U   /* 64 ms at 16 kHz */
+
 
 #include "cmsis_os2.h" //defines osThreadId_t and osThreadFlagsSet
 #define FLAG_HALF_FIRST    0x01U //first half of pdmDmaBuf is ready
