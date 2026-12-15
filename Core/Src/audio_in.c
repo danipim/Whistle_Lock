@@ -47,6 +47,20 @@ static int16_t           ring[AUDIO_RING_LEN];
 static volatile uint32_t writeCount;
 
 volatile uint32_t g_audioErrors;
+extern osThreadId_t fftTaskId;   /* defined in main.c */
+static uint32_t samplesSinceLastHop;
+
+/* Called at the end of process_pdm_half(): each 1 ms half-buffer adds 16 PCM samples. */
+static void CountSamplesAndFlagFft(uint32_t newSamples)
+{
+    samplesSinceLastHop += newSamples;
+    if (samplesSinceLastHop >= SAMPLES_PER_HOP) {
+        samplesSinceLastHop -= SAMPLES_PER_HOP;
+        (void)osThreadFlagsSet(fftTaskId, FLAG_HOP_READY);
+    }
+}
+
+
 
 /* ------------------------------------------------------------------ */
 /* PDM2PCM filter                                                      */
@@ -186,6 +200,8 @@ static void process_pdm_half(const uint16_t *src)
         ring[(w + i) & RING_MASK] = pcmChunk[i];
     }
     writeCount = w + PCM_PER_MS;   /* publish after data is in place */
+		CountSamplesAndFlagFft(PCM_PER_MS);
+
 }
 extern osThreadId_t pdmTaskId;//extern = defined in another file (main.c)
 
