@@ -30,6 +30,8 @@ static const osThreadAttr_t pdmTaskAttributes = {
 
 
 osThreadId_t pdmTaskId;//no static: audio_in.c also uses it; must be valid before the DMA starts
+osThreadId_t fftTaskId;   /* no static: audio_in.c also uses it */
+
 
 /* Globals for Keil Watch window */
 PitchResult g_pitch;
@@ -60,10 +62,42 @@ static void PdmTask(void *argument)
     }
 }
 
+static void FftTask(void *argument)
+{
+    uint32_t wc;
+    uint32_t lastWc = 0U;
+    (void)argument;
+
+    for (;;) {
+        uint32_t flags = osThreadFlagsWait(FLAG_HOP_READY, osFlagsWaitAny, osWaitForever);
+        if ((flags & 0x80000000U) != 0U) {
+            continue;
+        }
+        wc = AudioIn_GetWriteCount();
+        if (wc < PD_FFT_LEN) {                     /* window not full yet */
+            continue;
+        }
+        if ((lastWc != 0U) && ((wc - lastWc) >= (2U * PD_HOP))) {
+            g_framesDropped++;                     /* a whole hop was skipped */
+        }
+        lastWc = wc;
+
+        AudioIn_CopyLatest(s_frame, PD_FFT_LEN, wc);
+        Pitch_Process(s_frame, &g_pitch);
+        g_framesProcessed++;
+
+        HAL_GPIO_WritePin(LED_PORT, LED_GREEN_PIN,
+                          g_pitch.ledOn ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    }
+}
+
+static const osThreadAttr_t fftTaskAttributes = {
+    .name     = "FftTask",
+    .priority = osPriorityAboveNormal
+};
+
 int main(void)
 {
-    uint32_t nextEnd;
-    uint32_t wc;
 
     HAL_Init();//also starts the TIM6 tick thru HAL_InitTick()
     SystemClock_Config();
@@ -76,38 +110,12 @@ int main(void)
 		(void)osKernelInitialize();//must come before any osThreadNew() call; prepares the kernel b4 any objects are created
     pdmTaskId = osThreadNew(PdmTask, NULL, &pdmTaskAttributes);
     if (pdmTaskId == NULL) Error_Handler();
+		fftTaskId = osThreadNew(FftTask, NULL, &fftTaskAttributes);
+    if (fftTaskId == NULL) Error_Handler();
     (void)osKernelStart();//starts the scheduler and never returns
-	
-    nextEnd = PD_FFT_LEN;   /* first frame once the window is full */
-//ECM
-		 HAL_GPIO_WritePin(LED_PORT, LED_BLUE_PIN, GPIO_PIN_SET);
-		 
+		for (;;) { }//only reached if the kernel fails to start
+ }   
 
-	
-    for (;;) {
-        wc = AudioIn_GetWriteCount();
-
-        if ((int32_t)(wc - nextEnd) < 0) {
-            __WFI();        /* woken every 1 ms by DMA / SysTick */
-            continue;
-        }
-
-        /* Fell so far behind that the frame start was overwritten: resync */
-        if ((wc - nextEnd) > (AUDIO_RING_LEN - PD_FFT_LEN)) {
-            nextEnd = wc;
-            g_framesDropped++;
-        }
-
-        AudioIn_CopyLatest(s_frame, PD_FFT_LEN, nextEnd);
-        nextEnd += PD_HOP;
-
-        Pitch_Process(s_frame, &g_pitch);
-        g_framesProcessed++;
-
-        HAL_GPIO_WritePin(LED_PORT, LED_GREEN_PIN,
-                          g_pitch.ledOn ? GPIO_PIN_SET : GPIO_PIN_RESET);
-    }
-}
 
 /* ------------------------------------------------------------------ */
 static void SystemClock_Config(void)
