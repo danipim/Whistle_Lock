@@ -12,6 +12,9 @@
 #include "stm32f4xx_hal.h"
 #include "audio_in.h"
 #include "pitch_detect.h"
+#include "note_conversion.h"
+#include <stdbool.h>
+#include <stdint.h>
 
 
 #define LED_GREEN_PIN   GPIO_PIN_12
@@ -19,7 +22,15 @@
 #define LED_RED_PIN     GPIO_PIN_14
 #define LED_BLUE_PIN    GPIO_PIN_15
 #define LED_PORT        GPIOD
+#define STABLE_FRAMES_REQUIRED 4U
+#define LEVEL_DIP_DB  6.0f/*a 6 dB drop is half the amplitude; raise if one long note posts twice, lower if a repeated note posts once*/
 
+static uint8_t candidateNote      = 0U;
+static uint8_t candidateFrames    = 0U;
+static bool    noteAlreadyPosted  = false;
+static float levelPeakDbfs   = 0.0f;
+static float levelValleyDbfs = 0.0f;
+static bool  waitingForRise  = false;
 
 static float s_frame[PD_FFT_LEN];
 
@@ -62,6 +73,50 @@ static void PdmTask(void *argument)
     }
 }
 
+/* Call once per FFT frame. "detected" means the SNR and level gates passed. */
+static void StableNoteGate(bool detected, uint8_t noteNumber, float levelDbfs)
+{
+    if (!detected) {                          /* silence or noise: re-arm the gate */
+        candidateFrames   = 0U;
+        noteAlreadyPosted = false;
+				waitingForRise = false;
+        return;
+    }
+		if (noteAlreadyPosted) {
+    if (!waitingForRise) {
+        if (levelDbfs > levelPeakDbfs) { levelPeakDbfs = levelDbfs; }
+        if ((levelPeakDbfs - levelDbfs) >= LEVEL_DIP_DB) {
+            waitingForRise  = true;
+            levelValleyDbfs = levelDbfs;
+        }
+    } else {
+        if (levelDbfs < levelValleyDbfs) { levelValleyDbfs = levelDbfs; }
+        if ((levelDbfs - levelValleyDbfs) >= LEVEL_DIP_DB) {
+            waitingForRise    = false;
+            candidateFrames   = 0U;
+            noteAlreadyPosted = false;
+						        }
+    }
+}
+    if ((noteNumber == candidateNote) && (candidateFrames > 0U)) {
+        if (candidateFrames < UINT8_MAX) { candidateFrames++; }
+    } else {                                  /* new note: start counting again */
+        candidateNote     = noteNumber;
+        candidateFrames   = 1U;
+        noteAlreadyPosted = false;
+				waitingForRise = false;
+				levelPeakDbfs  = levelDbfs;
+    }
+
+    if ((candidateFrames >= STABLE_FRAMES_REQUIRED) && !noteAlreadyPosted) {
+        LogicEvent_t event = { LogicEventNote, noteNumber, levelDbfs, osKernelGetTickCount() };
+        (void)osMessageQueuePut(logicEventQueue, &event, 0U, 0U);   /* never block FftTask */
+        noteAlreadyPosted = true;
+				waitingForRise = false;
+				levelPeakDbfs  = levelDbfs;
+    }
+}
+
 static void FftTask(void *argument)
 {
     uint32_t wc;
@@ -83,10 +138,11 @@ static void FftTask(void *argument)
         lastWc = wc;
 
         AudioIn_CopyLatest(s_frame, PD_FFT_LEN, wc);
-        Pitch_Process(s_frame, &g_pitch);
+        Pitch_Process(s_frame, &g_pitch);//function that finds the pitch in one frame
         g_framesProcessed++;
-
-        HAL_GPIO_WritePin(LED_PORT, LED_GREEN_PIN,
+				StableNoteGate((g_pitch.snrDb >= PD_MIN_SNR_DB) && (g_pitch.levelDbfs >= PD_MIN_LEVEL_DBFS), NoteConversion_FromFrequency(g_pitch.peakHz), g_pitch.levelDbfs);
+        //the "detected value": g_pitch.snrDb >= PD_MIN_SNR_DB) && (g_pitch.levelDbfs >= PD_MIN_LEVEL_DBFS)
+				HAL_GPIO_WritePin(LED_PORT, LED_GREEN_PIN,
                           g_pitch.ledOn ? GPIO_PIN_SET : GPIO_PIN_RESET);
     }
 }
