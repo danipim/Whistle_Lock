@@ -21,6 +21,7 @@
 #include "stm32f4xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "stm32f4xx_hal.h"/*gives the HAL functions and pin names, such as HAL_GPIO_EXTI_IRQHandler and GPIO_PIN_0*/
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -199,3 +200,10 @@ void DebugMon_Handler(void)
   * ECM - deleted, provided in audio_in.c
   */
 // void DMA1_Stream3_IRQHandler(void)
+
+void EXTI0_IRQHandler(void)
+{
+    /*EXTI0_IRQHandler*/
+    /*Runs when pin PA0 (button B1) causes an interrupt, and passes it to the HAL (Hardware Abstraction Layer)*/
+    HAL_GPIO_EXTI_IRQHandler(GPIO_PIN_0);/*the HAL clears the interrupt and calls HAL_GPIO_EXTI_Callback*/
+}
