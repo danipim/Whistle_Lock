@@ -20,5 +20,8 @@ typedef struct {/*start of one message*/
 } LogicEvent_t;/*name of the message type*/
 
 extern osMessageQueueId_t logicEventQueue;/*the queue ID; main.c creates it*/
+extern osTimerId_t noteGapTimer;/*main.c creates it; LogicTask restarts it after each accepted note*/
+extern osTimerId_t relockTimer;/*main.c creates it; LogicTask starts it after an unlock*/
+extern osTimerId_t learnBlinkTimer;/*main.c creates it; UiTask starts and stops it around learning mode*/
 
 #endif/*end of the include guard*/
