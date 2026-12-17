@@ -25,9 +25,10 @@
 #define LED_RED_PIN     GPIO_PIN_14
 #define LED_BLUE_PIN    GPIO_PIN_15
 #define LED_PORT        GPIOD
-#define STABLE_FRAMES_REQUIRED 4U
-#define LEVEL_DIP_DB  6.0f/*a 6 dB drop is half the amplitude; raise if one long note posts twice, lower if a repeated note posts once*/
+#define STABLE_FRAMES_REQUIRED 3U/*a note must last 3 frames, 3 x 64 ms = 192 ms, so short notes are caught*/
+#define LEVEL_DIP_DB  3.0f/*a 6 dB drop is half the amplitude; raise if one long note posts twice, lower if a repeated note posts once*/
 #define LOGIC_QUEUE_DEPTH 8U/*how many messages the queue holds*/
+#define LOCK_NOTE_MIN 60U/*notes below this number are treated as noise; noise was 41 to 54 and your whistle 86 to 96*/
 
 static uint8_t candidateNote      = 0U;
 static uint8_t candidateFrames    = 0U;
@@ -59,6 +60,14 @@ static const osMutexAttr_t lockStateMutexAttributes = {/*settings for the mutex*
 PitchResult g_pitch;
 uint32_t    g_framesProcessed;
 uint32_t    g_framesDropped;
+
+typedef struct {/*debug only: what the board hears right now, updated every 64 ms*/
+    float   hz;/*measured frequency in Hz; the floor is 262 Hz*/
+    uint8_t number;/*note number; the floor is 60*/
+    char    name[4];/*musical name, such as C4, or -- when the sound is too quiet or unclear*/
+    uint8_t kept;/*1 = at or above the floor (note 60), 0 = below the floor and thrown away*/
+} NoteDebug_t;/*name of the debug type*/
+NoteDebug_t g_noteNow;/*debug only: add this one name to the Watch window and expand it*/
 
 static void SystemClock_Config(void);
 static void LED_Init(void);
@@ -152,10 +161,19 @@ static void FftTask(void *argument)
         AudioIn_CopyLatest(s_frame, PD_FFT_LEN, wc);
         Pitch_Process(s_frame, &g_pitch);//function that finds the pitch in one frame
         g_framesProcessed++;
-				StableNoteGate((g_pitch.snrDb >= PD_MIN_SNR_DB) && (g_pitch.levelDbfs >= PD_MIN_LEVEL_DBFS), NoteConversion_FromFrequency(g_pitch.peakHz), g_pitch.levelDbfs);
+				        uint8_t noteNumber = NoteConversion_FromFrequency(g_pitch.peakHz);/*convert the measured frequency to a note number*/
+        StableNoteGate((g_pitch.snrDb >= PD_MIN_SNR_DB) && (g_pitch.levelDbfs >= PD_MIN_LEVEL_DBFS) && (noteNumber >= LOCK_NOTE_MIN), noteNumber, g_pitch.levelDbfs);/*a note only counts if it is loud enough, clean enough and not below LOCK_NOTE_MIN*/
         //the "detected value": g_pitch.snrDb >= PD_MIN_SNR_DB) && (g_pitch.levelDbfs >= PD_MIN_LEVEL_DBFS)
-				HAL_GPIO_WritePin(LED_PORT, LED_GREEN_PIN,
-                          g_pitch.ledOn ? GPIO_PIN_SET : GPIO_PIN_RESET);
+				        g_noteNow.hz = g_pitch.peakHz;/*copy the measured frequency*/
+        g_noteNow.number = noteNumber;/*copy the note number*/
+        g_noteNow.kept = (noteNumber >= LOCK_NOTE_MIN) ? 1U : 0U;/*1 when at or above the floor, 0 when below*/
+        if ((g_pitch.snrDb >= PD_MIN_SNR_DB) && (g_pitch.levelDbfs >= PD_MIN_LEVEL_DBFS)) {/*loud and clear enough to be a real pitch*/
+            NoteConversion_ToName(noteNumber, g_noteNow.name);/*write its musical name*/
+        } else {/*too quiet or unclear: not a real note*/
+            g_noteNow.name[0] = '-';/*first dash*/
+            g_noteNow.name[1] = '-';/*second dash*/
+            g_noteNow.name[2] = '\0';/*end of the text*/
+        }
     }
 }
 
@@ -200,8 +218,9 @@ static void RelockTimerCallback(void *argument)
 static void LearnBlinkTimerCallback(void *argument)
 {
     /*LearnBlinkTimerCallback*/
-    /*Placeholder for now; Step 6 will make it tell UiTask to blink the LED*/
+    /*Tells UiTask to flip the blink on every tick; it only sets a flag and never waits*/
     (void)argument;/*the argument is not used; this stops a compiler warning*/
+    (void)osThreadFlagsSet(uiTaskId, FLAG_BLINK_TICK);/*wake UiTask with the blink flag*/
 }
 
 int main(void)
@@ -307,7 +326,7 @@ static void Button_Init(void)
     gpio.Mode = GPIO_MODE_IT_RISING;/*interrupt on the rising edge, which is the moment of pressing*/
     gpio.Pull = GPIO_NOPULL;/*no internal pull resistor, because the board's button circuit already holds PA0 low*/
     HAL_GPIO_Init(GPIOA, &gpio);/*apply the settings*/
-    HAL_NVIC_SetPriority(EXTI0_IRQn, 5U, 0U);/*set how urgent the interrupt is; a lower number is more urgent; 5 is a starting choice*/
+    HAL_NVIC_SetPriority(EXTI0_IRQn, 5U, 0U);/*set how urgent the interrupt is; a lower number is more urgent*/
     HAL_NVIC_EnableIRQ(EXTI0_IRQn);/*turn the interrupt on in the NVIC (Nested Vectored Interrupt Controller)*/
 }
 
