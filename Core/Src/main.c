@@ -13,6 +13,8 @@
 #include "audio_in.h"
 #include "pitch_detect.h"
 #include "note_conversion.h"
+#include "logic_events.h"/*the event types now live in this header*/
+#include "logic_task.h"/*the LogicTask prototype*/
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -24,6 +26,7 @@
 #define LED_PORT        GPIOD
 #define STABLE_FRAMES_REQUIRED 4U
 #define LEVEL_DIP_DB  6.0f/*a 6 dB drop is half the amplitude; raise if one long note posts twice, lower if a repeated note posts once*/
+#define LOGIC_QUEUE_DEPTH 8U/*how many messages the queue holds*/
 
 static uint8_t candidateNote      = 0U;
 static uint8_t candidateFrames    = 0U;
@@ -31,6 +34,7 @@ static bool    noteAlreadyPosted  = false;
 static float levelPeakDbfs   = 0.0f;
 static float levelValleyDbfs = 0.0f;
 static bool  waitingForRise  = false;
+
 
 static float s_frame[PD_FFT_LEN];
 
@@ -41,8 +45,14 @@ static const osThreadAttr_t pdmTaskAttributes = {
 
 
 osThreadId_t pdmTaskId;//no static: audio_in.c also uses it; must be valid before the DMA starts
-osThreadId_t fftTaskId;   /* no static: audio_in.c also uses it */
+osThreadId_t fftTaskId;/*no static: audio_in.c also uses it*/
+osMessageQueueId_t logicEventQueue;/*ID (identifier) of the event queue; no static so other files can use it later*/
+osMutexId_t lockStateMutex;/*ID (identifier) of the lock; no static so lock_state.c can use it later*/
 
+static const osMutexAttr_t lockStateMutexAttributes = {/*settings for the mutex*/
+    .name      = "LockStateMutex",/*name shown in the RTX RTOS debug window*/
+    .attr_bits = osMutexPrioInherit/*a low-priority task holding the lock is boosted while a higher-priority task waits*/
+};
 
 /* Globals for Keil Watch window */
 PitchResult g_pitch;
@@ -152,6 +162,41 @@ static const osThreadAttr_t fftTaskAttributes = {
     .priority = osPriorityAboveNormal
 };
 
+osThreadId_t logicTaskId;/*ID (identifier) of LogicTask*/
+static const osThreadAttr_t logicTaskAttributes = {/*settings for LogicTask*/
+    .name     = "LogicTask",/*name shown in the RTX RTOS debug window*/
+    .priority = osPriorityNormal/*normal priority; Step 8 explains the choice*/
+};
+
+osTimerId_t noteGapTimer;/*ID (identifier) of the timer that resets a half-finished tune; no static so LogicTask can restart it later*/
+osTimerId_t relockTimer;/*ID of the timer that locks again after an unlock*/
+osTimerId_t learnBlinkTimer;/*ID of the timer that blinks the LED while learning*/
+
+static void NoteGapTimerCallback(void *argument)
+{
+    /*NoteGapTimerCallback*/
+    /*Posts a timeout message to the queue when the note-gap timer runs out*/
+    (void)argument;/*the argument is not used; this stops a compiler warning*/
+    LogicEvent_t event = { LogicEventTimeout, 0U, 0.0f, 0U };/*build a timeout message; the other fields are not used*/
+    (void)osMessageQueuePut(logicEventQueue, &event, 0U, 0U);/*put the message in the queue; timeout 0 means never wait*/
+}
+
+static void RelockTimerCallback(void *argument)
+{
+    /*RelockTimerCallback*/
+    /*Posts a relock message to the queue when the relock timer runs out*/
+    (void)argument;/*the argument is not used; this stops a compiler warning*/
+    LogicEvent_t event = { LogicEventRelock, 0U, 0.0f, 0U };/*build a relock message; the other fields are not used*/
+    (void)osMessageQueuePut(logicEventQueue, &event, 0U, 0U);/*put the message in the queue; timeout 0 means never wait*/
+}
+
+static void LearnBlinkTimerCallback(void *argument)
+{
+    /*LearnBlinkTimerCallback*/
+    /*Placeholder for now; Step 6 will make it tell UiTask to blink the LED*/
+    (void)argument;/*the argument is not used; this stops a compiler warning*/
+}
+
 int main(void)
 {
 
@@ -164,12 +209,27 @@ int main(void)
 		//AudioIn_Start() is gone from here: PdmTask starts the DMA
 		
 		(void)osKernelInitialize();//must come before any osThreadNew() call; prepares the kernel b4 any objects are created
+		logicEventQueue = osMessageQueueNew(LOGIC_QUEUE_DEPTH, sizeof(LogicEvent_t), NULL);/*create the queue; NULL means default settings*/
+if (logicEventQueue == NULL) Error_Handler();/*stop and light the red LED if the queue was not created*/
+
+lockStateMutex = osMutexNew(&lockStateMutexAttributes);/*create the mutex with the settings above*/
+if (lockStateMutex == NULL) Error_Handler();/*stop and light the red LED if the mutex was not created*/
+		noteGapTimer    = osTimerNew(NoteGapTimerCallback,    osTimerOnce,     NULL, NULL);/*one-shot timer: runs once, then stops*/
+	if (noteGapTimer == NULL) Error_Handler();/*stop and light the red LED if the note-gap timer was not created*/
+		relockTimer     = osTimerNew(RelockTimerCallback,     osTimerOnce,     NULL, NULL);/*one-shot timer*/
+	if (relockTimer == NULL) Error_Handler();/*stop and light the red LED if the relock timer was not created*/
+		learnBlinkTimer = osTimerNew(LearnBlinkTimerCallback, osTimerPeriodic, NULL, NULL);/*periodic timer: repeats until stopped*/
+	if (learnBlinkTimer == NULL) Error_Handler();/*stop and light the red LED if the blink timer was not created*/
     pdmTaskId = osThreadNew(PdmTask, NULL, &pdmTaskAttributes);
     if (pdmTaskId == NULL) Error_Handler();
-		fftTaskId = osThreadNew(FftTask, NULL, &fftTaskAttributes);
+    fftTaskId = osThreadNew(FftTask, NULL, &fftTaskAttributes);
     if (fftTaskId == NULL) Error_Handler();
+    logicTaskId = osThreadNew(LogicTask, NULL, &logicTaskAttributes);/*create LogicTask*/
+    if (logicTaskId == NULL) Error_Handler();/*stop and light the red LED if the task was not created*/
     (void)osKernelStart();//starts the scheduler and never returns
 		for (;;) { }//only reached if the kernel fails to start
+		
+
  }   
 
 
