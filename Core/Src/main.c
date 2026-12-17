@@ -15,6 +15,7 @@
 #include "note_conversion.h"
 #include "logic_events.h"/*the event types now live in this header*/
 #include "logic_task.h"/*the LogicTask prototype*/
+#include "ui_task.h"/*gives main.c the UiTask function, the uiTaskId declaration and the flag names*/
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -61,6 +62,7 @@ uint32_t    g_framesDropped;
 
 static void SystemClock_Config(void);
 static void LED_Init(void);
+static void Button_Init(void);/*prototype: sets up the B1 button interrupt*/
 void Error_Handler(void);
 
 static void PdmTask(void *argument)
@@ -168,6 +170,11 @@ static const osThreadAttr_t logicTaskAttributes = {/*settings for LogicTask*/
     .priority = osPriorityNormal/*normal priority; Step 8 explains the choice*/
 };
 
+static const osThreadAttr_t uiTaskAttributes = {/*the settings for UiTask, copied from logicTaskAttributes*/
+    .name = "UiTask",/*the name shown in the debugger*/
+    .priority = osPriorityNormal/*same priority as LogicTask*/
+};
+
 osTimerId_t noteGapTimer;/*ID (identifier) of the timer that resets a half-finished tune; no static so LogicTask can restart it later*/
 osTimerId_t relockTimer;/*ID of the timer that locks again after an unlock*/
 osTimerId_t learnBlinkTimer;/*ID of the timer that blinks the LED while learning*/
@@ -203,6 +210,7 @@ int main(void)
     HAL_Init();//also starts the TIM6 tick thru HAL_InitTick()
     SystemClock_Config();
     LED_Init();
+		Button_Init();/*set up the B1 button interrupt*/
 
     if (Pitch_Init() != 0)   Error_Handler();
     if (AudioIn_Init() != 0) Error_Handler();
@@ -226,6 +234,8 @@ if (lockStateMutex == NULL) Error_Handler();/*stop and light the red LED if the 
     if (fftTaskId == NULL) Error_Handler();
     logicTaskId = osThreadNew(LogicTask, NULL, &logicTaskAttributes);/*create LogicTask*/
     if (logicTaskId == NULL) Error_Handler();/*stop and light the red LED if the task was not created*/
+		    uiTaskId = osThreadNew(UiTask, NULL, &uiTaskAttributes);/*create UiTask; uiTaskId is defined in ui_task.c*/
+    if (uiTaskId == NULL) { Error_Handler(); }/*creation failed, so stop in the error handler*/
     (void)osKernelStart();//starts the scheduler and never returns
 		for (;;) { }//only reached if the kernel fails to start
 		
@@ -273,7 +283,7 @@ static void SystemClock_Config(void)
 }
 
 static void LED_Init(void)
-{
+	{
     GPIO_InitTypeDef gpio = {0};
 
     __HAL_RCC_GPIOD_CLK_ENABLE();
@@ -284,6 +294,21 @@ static void LED_Init(void)
     gpio.Pull  = GPIO_NOPULL;
     gpio.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(LED_PORT, &gpio);
+}
+
+static void Button_Init(void)
+{
+    /*Button_Init*/
+    /*Sets up pin PA0 (button B1) to cause an interrupt when the button is pressed*/
+    GPIO_InitTypeDef gpio = {0};/*settings structure, all zero to start*/
+
+    __HAL_RCC_GPIOA_CLK_ENABLE();/*turn on the clock for GPIO (General Purpose Input/Output) port A*/
+    gpio.Pin  = GPIO_PIN_0;/*PA0 is the user button B1*/
+    gpio.Mode = GPIO_MODE_IT_RISING;/*interrupt on the rising edge, which is the moment of pressing*/
+    gpio.Pull = GPIO_NOPULL;/*no internal pull resistor, because the board's button circuit already holds PA0 low*/
+    HAL_GPIO_Init(GPIOA, &gpio);/*apply the settings*/
+    HAL_NVIC_SetPriority(EXTI0_IRQn, 5U, 0U);/*set how urgent the interrupt is; a lower number is more urgent; 5 is a starting choice*/
+    HAL_NVIC_EnableIRQ(EXTI0_IRQn);/*turn the interrupt on in the NVIC (Nested Vectored Interrupt Controller)*/
 }
 
 void Error_Handler(void)
