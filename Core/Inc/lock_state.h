@@ -5,7 +5,7 @@
 
 #include <stdint.h>/*gives the uint8_t type*/
 
-#define MELODY_MAX_NOTES 8U/*longest melody supported; 8 is a starting choice, write it in the playbook blank*/
+#define MELODY_MAX_NOTES 8U/*longest melody supported*/
 
 typedef enum { LockModeLocked, LockModeLearning, LockModeUnlocked } LockMode_t;/*the three modes the lock can be in*/
 
