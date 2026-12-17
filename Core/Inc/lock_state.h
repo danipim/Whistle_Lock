@@ -22,5 +22,6 @@ typedef enum { LockNoteIgnored, LockNoteAccepted, LockNoteUnlocked, LockNoteReje
 LockNoteResult_t LockState_HandleNote(uint8_t noteNumber, uint8_t toleranceSemitones);/*compare or learn one note*/
 void LockState_HandleTimeout(void);/*start the attempt over after a note gap*/
 void LockState_HandleRelock(void);/*lock again after the relock time*/
-
+void LockState_HandleButton(void);/*switch between locked and learning when button B1 is pressed*/
+void LockState_Snapshot(LockState_t *copy);/*copies the lock data into the caller's own copy while holding the mutex*/
 #endif/*end of the include guard*/
