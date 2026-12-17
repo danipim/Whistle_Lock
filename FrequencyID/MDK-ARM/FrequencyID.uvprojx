@@ -434,6 +434,21 @@
               <FileType>1</FileType>
               <FilePath>.\note_conversion.c</FilePath>
             </File>
+            <File>
+              <FileName>lock_state.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Core\Src\lock_state.c</FilePath>
+            </File>
+            <File>
+              <FileName>melody_matcher.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Core\Src\melody_matcher.c</FilePath>
+            </File>
+            <File>
+              <FileName>logic_task.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Core\Src\logic_task.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
