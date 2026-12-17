@@ -24,8 +24,9 @@ MatchResult_t MelodyMatcher_Step(const uint8_t *storedNotes, uint8_t storedLengt
     int32_t difference = heardStep - storedStep;/*how far the heard step is from the stored step*/
     if (difference < 0) { difference = -difference; }/*make the difference positive*/
 
-    if (difference > (int32_t)toleranceSemitones) {/*the step is too far off*/
-        *progressIndex = 0U;/*wrong step: start the attempt over*/
+        if (difference > (int32_t)toleranceSemitones) {/*the step is too far off*/
+        *previousNote  = newNote;/*use this wrong note as the first note of a new attempt*/
+        *progressIndex = 1U;/*the new attempt already has one note*/
         return MatchResultRejected;/*report a rejected note*/
     }
 
