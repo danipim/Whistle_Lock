@@ -73,3 +73,22 @@ void LockState_HandleRelock(void)
     }
     (void)osMutexRelease(lockStateMutex);/*give the lock back*/
 }
+
+void LockState_HandleButton(void)
+{
+    /*LockState_HandleButton*/
+    /*Switches between locked and learning when button B1 is pressed, while holding the mutex*/
+    (void)osMutexAcquire(lockStateMutex, osWaitForever);/*take the lock*/
+    if (lockState.mode == LockModeLocked) {/*locked: start learning a new melody*/
+        lockState.mode = LockModeLearning;/*switch to learning mode*/
+        lockState.melodyLength = 0U;/*clear the old melody so a new one can be stored*/
+        lockState.progressIndex = 0U;/*clear any half-finished attempt*/
+    } else if (lockState.mode == LockModeLearning) {/*learning: finish learning*/
+        if (lockState.melodyLength < 2U) {/*fewer than two notes were learned, so there is no step to compare*/
+            lockState.melodyLength = 0U;/*discard the melody*/
+        }
+        lockState.mode = LockModeLocked;/*switch back to locked mode*/
+        lockState.progressIndex = 0U;/*start with a fresh attempt*/
+    }/*in unlocked mode the button does nothing*/
+    (void)osMutexRelease(lockStateMutex);/*give the lock back*/
+}
